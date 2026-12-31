@@ -1,4 +1,6 @@
 // guilds/zsu/functions/scheduleRosterUpdate.js
+const { fetchJson } = require('./fetchJson');
+
 let isExecuting = false;
 let isInitialized = false;
 
@@ -37,6 +39,8 @@ const vatsimRateLimiter = {
   },
 };
 
+const viaVatsimLimiter = { request: url => vatsimRateLimiter.makeRequest(url) };
+
 async function performRosterUpdate(guild) {
   if (isExecuting) {
     throw new Error('A roster sync is already in progress');
@@ -71,10 +75,10 @@ async function performRosterUpdate(guild) {
     };
 
     // Fetch VATCAR roster data
-    const response = await fetch(
+    const data = await fetchJson(
       `https://vatcar.net/api/v2/facility/roster?api_key=${process.env.ZSU_API_KEY}`,
+      'VATCAR roster lookup',
     );
-    const data = await response.json();
 
     if (!data.success) {
       throw new Error('Failed to fetch VATCAR roster');
@@ -98,24 +102,27 @@ async function performRosterUpdate(guild) {
 
     for (const [memberId, member] of members) {
       try {
-        const vatsimResponse = await vatsimRateLimiter.makeRequest(
+        const vatsimData = await fetchJson(
           `https://api.vatsim.net/v2/members/discord/${memberId}`,
+          'VATSIM Discord lookup',
+          viaVatsimLimiter,
         );
-        const vatsimData = await vatsimResponse.json();
 
         if (!vatsimData.user_id) {
           stats.skipped++;
           continue;
         }
 
-        const [vatcarResponse, ratingResponse] = await Promise.all([
-          fetch(`https://vatcar.net/api/v2/user/${vatsimData.user_id}?api_key=${process.env.ZSU_API_KEY}`),
-          vatsimRateLimiter.makeRequest(`https://api.vatsim.net/v2/members/${vatsimData.user_id}`),
-        ]);
-
         const [vatcarData, ratingData] = await Promise.all([
-          vatcarResponse.json(),
-          ratingResponse.json(),
+          fetchJson(
+            `https://vatcar.net/api/v2/user/${vatsimData.user_id}?api_key=${process.env.ZSU_API_KEY}`,
+            'VATCAR user lookup',
+          ),
+          fetchJson(
+            `https://api.vatsim.net/v2/members/${vatsimData.user_id}`,
+            'VATSIM rating lookup',
+            viaVatsimLimiter,
+          ),
         ]);
 
         if (!vatcarData.success) {
