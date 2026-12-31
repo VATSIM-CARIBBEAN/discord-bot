@@ -1,4 +1,5 @@
 const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { fetchJson, UpstreamError } = require('../../functions/fetchJson');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -20,8 +21,7 @@ module.exports = {
 
     try {
       // Fetch user_id from VATSIM API
-      const vatsimResponse = await fetch(`https://api.vatsim.net/v2/members/discord/${discordUserId}`);
-      const vatsimData = await vatsimResponse.json();
+      const vatsimData = await fetchJson(`https://api.vatsim.net/v2/members/discord/${discordUserId}`, 'VATSIM Discord lookup');
 
       if (!vatsimData.user_id) {
         const reply = await interaction.editReply({
@@ -50,8 +50,7 @@ module.exports = {
       const cid = Number(vatsimData.user_id);
 
       // Fetch user data from VATCAR API
-      const vatcarResponse = await fetch(`https://vatcar.net/api/v2/user/${cid}?api_key=${apiKey}`);
-      const vatcarData = await vatcarResponse.json();
+      const vatcarData = await fetchJson(`https://vatcar.net/api/v2/user/${cid}?api_key=${apiKey}`, 'VATCAR user lookup');
 
       if (!vatcarData.success) {
         const reply = await interaction.editReply({
@@ -81,8 +80,7 @@ module.exports = {
       const nickname = `${first_name} ${last_name} - ${cid}`;
 
       // Fetch facility roster to check controller/visitor status
-      const rosterResponse = await fetch(`https://vatcar.net/api/v2/facility/roster?api_key=${apiKey}`);
-      const rosterData = await rosterResponse.json();
+      const rosterData = await fetchJson(`https://vatcar.net/api/v2/facility/roster?api_key=${apiKey}`, 'VATCAR roster lookup');
       const isHomeController = rosterData.success && rosterData.data.controllers.some(c => c.cid === cid);
       const isVisitingController = rosterData.success && rosterData.data.visitors.some(v => v.cid === cid);
 
@@ -119,8 +117,7 @@ module.exports = {
       }
 
       // Fetch user rating from VATSIM API
-      const ratingResponse = await fetch(`https://api.vatsim.net/v2/members/${cid}`);
-      const ratingData = await ratingResponse.json();
+      const ratingData = await fetchJson(`https://api.vatsim.net/v2/members/${cid}`, 'VATSIM rating lookup');
 
       const ratingRoles = {
         1: process.env.ZSU_OBS_ROLE_ID,
@@ -192,7 +189,9 @@ module.exports = {
       await webMasterUser.send({ embeds: [errorEmbed] });
 
       const reply = await interaction.editReply({
-        content: 'An error occurred while processing your request.',
+        content: error instanceof UpstreamError
+          ? 'VATSIM or VATCAR did not respond properly, so your sync may be incomplete. Please try again in a few minutes.'
+          : 'An error occurred while processing your request.',
         ephemeral: true,
       });
       setTimeout(() => reply.delete().catch(() => {}), 30000);
